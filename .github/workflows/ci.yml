@@ -77,6 +77,13 @@ jobs:
           - php: '8.5'
             wordpress: 'latest'
             coverage: false
+          # The upcoming release, from its release candidate zip.
+          - php: '8.0'
+            wordpress: '7.2-RC3'
+            coverage: false
+          - php: '8.4'
+            wordpress: '7.2-RC3'
+            coverage: false
     steps:
       - uses: actions/checkout@v7
 
