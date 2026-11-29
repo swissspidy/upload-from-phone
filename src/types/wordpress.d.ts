@@ -15,18 +15,18 @@ declare module '@wordpress/block-editor' {
 }
 
 declare module '@wordpress/editor' {
-	export const store: import('@wordpress/data').StoreDescriptor & {
+	export const store: import( '@wordpress/data' ).StoreDescriptor & {
 		name: string;
 	};
 }
 
 declare module '@wordpress/notices' {
-	export const store: import('@wordpress/data').StoreDescriptor & {
+	export const store: import( '@wordpress/data' ).StoreDescriptor & {
 		name: string;
 	};
 }
 
 declare module '@wordpress/scripts/config/playwright.config' {
-	const config: import('@playwright/test').PlaywrightTestConfig;
+	const config: import( '@playwright/test' ).PlaywrightTestConfig;
 	export default config;
 }
