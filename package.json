@@ -20,7 +20,8 @@
 		"url": "https://github.com/swissspidy/upload-from-phone/issues"
 	},
 	"engines": {
-		"node": ">=22.22.2"
+		"node": "^24.18.0 || >=26.0.0",
+		"npm": ">=11.16.0"
 	},
 	"private": true,
 	"dependencies": {
@@ -60,7 +61,6 @@
 		"lint:pkg-json": "wp-scripts lint-pkg-json",
 		"typecheck": "tsc --noEmit",
 		"wp-env": "wp-env",
-		"test:unit": "wp-scripts test-unit-js",
 		"test:e2e": "wp-scripts test-playwright --config tests/e2e/playwright.config.ts"
 	}
 }
