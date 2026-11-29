@@ -511,7 +511,7 @@ class Media_Endpoint_Access {
 		$this->operation           = $operation;
 		$this->allowed_mime_types  = $this->get_allowed_mime_types( $upload_request );
 		$this->sideload_mime_types = 'sideload' === $operation
-			? $this->get_sideload_mime_types( $request )
+			? $this->get_sideload_mime_types( $upload_request, $request )
 			: [];
 
 		add_filter( 'user_has_cap', [ $this, 'filter_user_has_cap' ], 10, 3 );
@@ -663,15 +663,20 @@ class Media_Endpoint_Access {
 	 * - The converted video of an animated GIF. The pipeline turns an animated
 	 *   GIF into an MP4 or WebM companion and sideloads it as
 	 *   `animated_video`. A link for an Image block allows images only, but
-	 *   the video belongs to the image just uploaded, not to a new file.
+	 *   the video belongs to the image just uploaded, not to a new file. It
+	 *   is still a video, though, so it is only allowed where the person who
+	 *   created the link may upload that kind of video themselves: the list
+	 *   filter_upload_mimes() checks it against again is built for whoever is
+	 *   making the request, which is not them.
 	 *
 	 * Resolved before the endpoint runs, because core's sideload handler
 	 * switches off output format conversion while it stores the file.
 	 *
-	 * @param WP_REST_Request $request The request.
+	 * @param Upload_Request  $upload_request The upload request.
+	 * @param WP_REST_Request $request        The request.
 	 * @return string[] Mime types.
 	 */
-	private function get_sideload_mime_types( WP_REST_Request $request ): array {
+	private function get_sideload_mime_types( Upload_Request $upload_request, WP_REST_Request $request ): array {
 		$attachment_id = $this->get_attachment_id( $request );
 		$mime_type     = $attachment_id > 0 ? (string) get_post_mime_type( $attachment_id ) : '';
 
@@ -695,8 +700,14 @@ class Media_Endpoint_Access {
 		}
 
 		if ( 'image/gif' === $mime_type && 'animated_video' === $request['image_size'] ) {
-			$mime_types[] = 'video/mp4';
-			$mime_types[] = 'video/webm';
+			// Not narrowed to the block's media types: this is the author's own list.
+			$author_mime_types = get_allowed_mime_types( $upload_request->get_author_id() );
+
+			foreach ( [ 'video/mp4', 'video/webm' ] as $video_mime_type ) {
+				if ( \in_array( $video_mime_type, $author_mime_types, true ) ) {
+					$mime_types[] = $video_mime_type;
+				}
+			}
 		}
 
 		return $mime_types;

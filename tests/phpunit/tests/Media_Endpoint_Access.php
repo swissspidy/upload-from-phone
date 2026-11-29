@@ -465,11 +465,7 @@ class Test_Media_Endpoint_Access extends WP_Test_REST_TestCase {
 	 * @covers ::get_sideload_mime_types
 	 */
 	public function test_an_image_only_token_can_sideload_the_video_of_an_animated_gif(): void {
-		$video = DIR_TESTDATA . '/uploads/small-video.mp4';
-
-		if ( ! file_exists( $video ) ) {
-			$this->markTestSkipped( 'The test suite has no sample video.' );
-		}
+		$video = $this->get_sample_video();
 
 		wp_set_current_user( self::$admin_id );
 
@@ -479,36 +475,9 @@ class Test_Media_Endpoint_Access extends WP_Test_REST_TestCase {
 				'multiple'      => true,
 			]
 		);
+		$attachment_id  = $this->upload_gif( $upload_request );
 
-		wp_set_current_user( 0 );
-
-		$response = $this->upload_file(
-			self::MEDIA_ROUTE,
-			$upload_request->get_token(),
-			// The smallest GIF there is: one transparent pixel.
-			(string) base64_decode( 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- A fixture, not obfuscation.
-			'animated.gif',
-			'image/gif',
-			[ 'generate_sub_sizes' => false ]
-		);
-
-		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
-
-		$attachment_id          = (int) $response->get_data()['id'];
-		$this->attachment_ids[] = $attachment_id;
-
-		$sideload = $this->upload_file(
-			self::MEDIA_ROUTE . '/' . $attachment_id . '/sideload',
-			$upload_request->get_token(),
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reading a fixture off local disk.
-			(string) file_get_contents( $video ),
-			'animated.mp4',
-			'video/mp4',
-			[
-				'image_size'     => 'animated_video',
-				'convert_format' => false,
-			]
-		);
+		$sideload = $this->sideload_video( $upload_request, $attachment_id, $video );
 
 		$this->assertFalse( $sideload->is_error(), wp_json_encode( $sideload->get_data() ) );
 		$this->assertSame( 'animated_video', $sideload->get_data()['image_size'] );
@@ -524,6 +493,51 @@ class Test_Media_Endpoint_Access extends WP_Test_REST_TestCase {
 				'video/mp4'
 			)->is_error()
 		);
+	}
+
+	/**
+	 * The video companion is still a video. Where the person who created the
+	 * link may not upload MP4s themselves, the link cannot store one either,
+	 * even though the logged-out visitor using it would otherwise be allowed.
+	 *
+	 * @covers ::filter_upload_mimes
+	 * @covers ::get_sideload_mime_types
+	 */
+	public function test_the_video_of_an_animated_gif_is_bounded_by_the_author(): void {
+		$video = $this->get_sample_video();
+
+		wp_set_current_user( self::$admin_id );
+
+		$upload_request = $this->create_upload_request(
+			[
+				'allowed_types' => [ 'image' ],
+				'multiple'      => true,
+			]
+		);
+		$attachment_id  = $this->upload_gif( $upload_request );
+
+		$deny_mp4_to_author = static function ( array $mime_types, $user = null ): array {
+			$user_id = $user instanceof \WP_User ? $user->ID : ( is_numeric( $user ) ? (int) $user : 0 );
+
+			if ( self::$admin_id === $user_id ) {
+				unset( $mime_types['mp4|m4v'] );
+			}
+
+			return $mime_types;
+		};
+
+		add_filter( 'upload_mimes', $deny_mp4_to_author, 10, 2 );
+
+		try {
+			// The visitor making the request may still upload MP4s.
+			$this->assertContains( 'video/mp4', get_allowed_mime_types( 0 ) );
+
+			$sideload = $this->sideload_video( $upload_request, $attachment_id, $video );
+		} finally {
+			remove_filter( 'upload_mimes', $deny_mp4_to_author, 10 );
+		}
+
+		$this->assertTrue( $sideload->is_error(), wp_json_encode( $sideload->get_data() ) );
 	}
 
 	/**
@@ -664,6 +678,73 @@ class Test_Media_Endpoint_Access extends WP_Test_REST_TestCase {
 		}
 
 		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Returns the path of the test suite's sample video, or skips the test.
+	 *
+	 * @return string Path to the video.
+	 */
+	private function get_sample_video(): string {
+		$video = DIR_TESTDATA . '/uploads/small-video.mp4';
+
+		if ( ! file_exists( $video ) ) {
+			$this->markTestSkipped( 'The test suite has no sample video.' );
+		}
+
+		return $video;
+	}
+
+	/**
+	 * Uploads a GIF through an upload request, the way the pipeline would.
+	 *
+	 * Leaves the current user logged out, as the phone is.
+	 *
+	 * @param Upload_Request $upload_request The upload request.
+	 * @return int Attachment ID.
+	 */
+	private function upload_gif( Upload_Request $upload_request ): int {
+		wp_set_current_user( 0 );
+
+		$response = $this->upload_file(
+			self::MEDIA_ROUTE,
+			$upload_request->get_token(),
+			// The smallest GIF there is: one transparent pixel.
+			(string) base64_decode( 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- A fixture, not obfuscation.
+			'animated.gif',
+			'image/gif',
+			[ 'generate_sub_sizes' => false ]
+		);
+
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+
+		$attachment_id          = (int) $response->get_data()['id'];
+		$this->attachment_ids[] = $attachment_id;
+
+		return $attachment_id;
+	}
+
+	/**
+	 * Sideloads a video as the `animated_video` companion of an attachment.
+	 *
+	 * @param Upload_Request $upload_request The upload request.
+	 * @param int            $attachment_id  Attachment ID.
+	 * @param string         $video          Path to the video.
+	 * @return \WP_REST_Response Response object.
+	 */
+	private function sideload_video( Upload_Request $upload_request, int $attachment_id, string $video ) {
+		return $this->upload_file(
+			self::MEDIA_ROUTE . '/' . $attachment_id . '/sideload',
+			$upload_request->get_token(),
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reading a fixture off local disk.
+			(string) file_get_contents( $video ),
+			'animated.mp4',
+			'video/mp4',
+			[
+				'image_size'     => 'animated_video',
+				'convert_format' => false,
+			]
+		);
 	}
 
 	/**
