@@ -109,6 +109,7 @@ export function getQueueSettings(
 		bigImageSizeThreshold: settings.bigImageSizeThreshold,
 		imageStripMeta: settings.imageStripMeta,
 		imageMaxBitDepth: settings.imageMaxBitDepth,
+		generateAnimatedImageSubsizes: settings.generateAnimatedImageSubsizes,
 
 		/*
 		 * `mediaDelete` is deliberately absent. The queue uses it to tidy up a

@@ -7,6 +7,7 @@ parameters:
 		- templates/
 	scanFiles:
 		- vendor/php-stubs/wordpress-stubs/wordpress-stubs.php
+		- tests/phpstan/wordpress-7.2-stubs.php
 	stubFiles:
 		- tests/phpstan/core-stubs.php
 	bootstrapFiles:

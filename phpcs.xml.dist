@@ -70,4 +70,5 @@
 	<exclude-pattern>*/bootstrap.php</exclude-pattern>
 	<!-- Stubs stand in for WordPress's own declarations, so they carry its names, not ours. -->
 	<exclude-pattern>*/tests/phpstan/core-stubs.php</exclude-pattern>
+	<exclude-pattern>*/tests/phpstan/wordpress-7.2-stubs.php</exclude-pattern>
 </ruleset>
