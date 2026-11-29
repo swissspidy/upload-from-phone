@@ -77,6 +77,13 @@ jobs:
           - php: '8.5'
             wordpress: 'latest'
             coverage: false
+          # The upcoming release, from its release candidate zip.
+          - php: '8.0'
+            wordpress: '7.2-RC3'
+            coverage: false
+          - php: '8.4'
+            wordpress: '7.2-RC3'
+            coverage: false
     steps:
       - uses: actions/checkout@v7
 
@@ -112,6 +119,15 @@ jobs:
           # needs its own PHP version pinned or every leg would silently run
           # whatever PHP wp-env's image defaults to.
           WP_ENV_PHP_VERSION: ${{ matrix.php }}
+
+      # wp-env only honours a core zip on its Docker runtime; make sure a
+      # pinned row really runs the version it is named after.
+      - name: Check WordPress version
+        if: ${{ matrix.wordpress != 'latest' }}
+        run: |
+          actual=$(./node_modules/.bin/wp-env run tests-cli wp core version 2>/dev/null | tail -n 1 | tr -d '[:space:]')
+          echo "Expected ${{ matrix.wordpress }}, running $actual"
+          test "$actual" = "${{ matrix.wordpress }}"
 
       - name: Create coverage output directory
         if: ${{ matrix.coverage }}

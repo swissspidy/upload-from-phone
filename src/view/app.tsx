@@ -64,7 +64,7 @@ function getRowState( row: UploadRow ): string {
 						/* translators: %d: Upload progress as a percentage. */
 						__( '%d%%', 'upload-from-phone' ),
 						Math.round( row.progress * 100 )
-				  );
+					);
 
 		case 'done':
 			return __( 'Uploaded', 'upload-from-phone' );

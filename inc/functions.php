@@ -257,6 +257,26 @@ function get_chromium_major_version(): ?int {
 }
 
 /**
+ * Determines whether the requesting browser honours Document-Isolation-Policy.
+ *
+ * Defers to core's `wp_is_document_isolation_policy_supported()` where it
+ * exists (WordPress 7.2+), so that the upload page and the rest of the admin
+ * agree on which browsers get the header, and falls back to the same check —
+ * Chromium 137 or newer — elsewhere.
+ *
+ * @return bool Whether the browser supports Document-Isolation-Policy.
+ */
+function supports_document_isolation_policy(): bool {
+	if ( function_exists( 'wp_is_document_isolation_policy_supported' ) ) {
+		return wp_is_document_isolation_policy_supported();
+	}
+
+	$chromium_version = get_chromium_major_version();
+
+	return null !== $chromium_version && $chromium_version >= 137;
+}
+
+/**
  * Sends the headers that put the upload page in a cross-origin isolated context.
  *
  * The image pipeline runs on wasm-vips, which needs `SharedArrayBuffer`, which
@@ -292,9 +312,19 @@ function send_cross_origin_isolation_headers(): void {
 		return;
 	}
 
-	$chromium_version = get_chromium_major_version();
+	if ( supports_document_isolation_policy() ) {
+		/*
+		 * Since WordPress 7.2 core has a function for exactly this, and going
+		 * through it matters: it also records that the response was isolated,
+		 * which is what wp_is_cross_origin_isolated_request() reports back to
+		 * anything else on the page that asks.
+		 */
+		if ( function_exists( 'wp_send_document_isolation_policy_header' ) ) {
+			wp_send_document_isolation_policy_header();
 
-	if ( null !== $chromium_version && $chromium_version >= 137 ) {
+			return;
+		}
+
 		header( 'Document-Isolation-Policy: isolate-and-credentialless' );
 
 		return;
@@ -522,6 +552,17 @@ function get_upload_page_data( Upload_Request $upload_request ): array {
 	// No sentinel for this one, so anything unreadable falls back to the depth
 	// it was asked with.
 	$data['imageMaxBitDepth'] = is_numeric( $bit_depth ) ? (int) $bit_depth : 16;
+
+	/*
+	 * Whether sub-sizes of an animated GIF or WebP stay animated. Since
+	 * WordPress 7.2 the pipeline keeps the animation unless a site opts out,
+	 * and the editor and Media Library learn which through this filter. A
+	 * site that opted out has done so for the browser's sake — animated
+	 * resizing is slow, and slower still on a phone — so the upload page
+	 * honours it too.
+	 */
+	/** This filter is documented in wp-includes/media.php */
+	$data['generateAnimatedImageSubsizes'] = (bool) apply_filters( 'wp_generate_animated_image_subsizes', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 
 	$data['allImageSizes'] = get_all_image_sizes();
 

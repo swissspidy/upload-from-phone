@@ -102,6 +102,15 @@ class Media_Endpoint_Access {
 	private array $allowed_mime_types = [];
 
 	/**
+	 * Mime types a sideload may use beyond the ones the upload request allows.
+	 *
+	 * See get_sideload_mime_types().
+	 *
+	 * @var string[]
+	 */
+	private array $sideload_mime_types = [];
+
+	/**
 	 * Hooks the class into the REST request lifecycle.
 	 *
 	 * @return void
@@ -301,7 +310,7 @@ class Media_Endpoint_Access {
 			);
 		}
 
-		$this->grant( $upload_request, $operation );
+		$this->grant( $upload_request, $operation, $request );
 
 		return $response;
 	}
@@ -492,14 +501,18 @@ class Media_Endpoint_Access {
 	/**
 	 * Installs the filters that make the endpoints answer to the token.
 	 *
-	 * @param Upload_Request $upload_request The upload request.
-	 * @param string         $operation      Operation name.
+	 * @param Upload_Request  $upload_request The upload request.
+	 * @param string          $operation      Operation name.
+	 * @param WP_REST_Request $request        The request.
 	 * @return void
 	 */
-	private function grant( Upload_Request $upload_request, string $operation ): void {
-		$this->upload_request     = $upload_request;
-		$this->operation          = $operation;
-		$this->allowed_mime_types = $this->get_allowed_mime_types( $upload_request );
+	private function grant( Upload_Request $upload_request, string $operation, WP_REST_Request $request ): void {
+		$this->upload_request      = $upload_request;
+		$this->operation           = $operation;
+		$this->allowed_mime_types  = $this->get_allowed_mime_types( $upload_request );
+		$this->sideload_mime_types = 'sideload' === $operation
+			? $this->get_sideload_mime_types( $upload_request, $request )
+			: [];
 
 		add_filter( 'user_has_cap', [ $this, 'filter_user_has_cap' ], 10, 3 );
 		add_filter( 'upload_mimes', [ $this, 'filter_upload_mimes' ], 100 );
@@ -522,9 +535,10 @@ class Media_Endpoint_Access {
 		remove_filter( 'rest_pre_insert_attachment', [ $this, 'filter_pre_insert_attachment' ], 10 );
 		remove_action( 'rest_after_insert_attachment', [ $this, 'record_attachment' ], 10 );
 
-		$this->upload_request     = null;
-		$this->operation          = null;
-		$this->allowed_mime_types = [];
+		$this->upload_request      = null;
+		$this->operation           = null;
+		$this->allowed_mime_types  = [];
+		$this->sideload_mime_types = [];
 	}
 
 	/**
@@ -597,6 +611,14 @@ class Media_Endpoint_Access {
 	/**
 	 * Restricts uploads to the file types this upload request asked for.
 	 *
+	 * A sideload may additionally use the few types that core itself would
+	 * write for the attachment at hand (see get_sideload_mime_types()), but
+	 * only where they are still in the list this filter is handed. That list
+	 * is what WordPress allows for this very request — including, on
+	 * multisite, the exemption core grants a sideload in the attachment's
+	 * output format since 7.2 — so a type is never let through that core or
+	 * another plugin has ruled out.
+	 *
 	 * @param array $mime_types Allowed mime types.
 	 * @return array Filtered mime types.
 	 *
@@ -608,7 +630,87 @@ class Media_Endpoint_Access {
 			return $mime_types;
 		}
 
-		return $this->allowed_mime_types;
+		if ( empty( $this->sideload_mime_types ) ) {
+			return $this->allowed_mime_types;
+		}
+
+		$sideload_mime_types = $this->sideload_mime_types;
+
+		$extra = array_filter(
+			$mime_types,
+			static function ( $mime_type ) use ( $sideload_mime_types ): bool {
+				return \in_array( $mime_type, $sideload_mime_types, true );
+			}
+		);
+
+		return array_merge( $this->allowed_mime_types, $extra );
+	}
+
+	/**
+	 * Works out which extra mime types a sideload onto an attachment may use.
+	 *
+	 * The upload request's own list is drawn up from the media types the block
+	 * asked for, which is right for the file the phone picked but too narrow
+	 * for some of what the client-side pipeline sends after it:
+	 *
+	 * - Sub-sizes in the attachment's output format. When a site has images
+	 *   converted on output — JPEG to WebP, say — the sizes the browser cuts
+	 *   are in that format, not the original's. On multisite that format may
+	 *   not be among the network's upload file types, which is why WordPress
+	 *   7.2 exempts exactly this case from that list during a sideload. The
+	 *   list this class works from is drawn up before core's sideload handler
+	 *   adds that exemption, so without this it would take it away again.
+	 * - The converted video of an animated GIF. The pipeline turns an animated
+	 *   GIF into an MP4 or WebM companion and sideloads it as
+	 *   `animated_video`. A link for an Image block allows images only, but
+	 *   the video belongs to the image just uploaded, not to a new file. It
+	 *   is still a video, though, so it is only allowed where the person who
+	 *   created the link may upload that kind of video themselves: the list
+	 *   filter_upload_mimes() checks it against again is built for whoever is
+	 *   making the request, which is not them.
+	 *
+	 * Resolved before the endpoint runs, because core's sideload handler
+	 * switches off output format conversion while it stores the file.
+	 *
+	 * @param Upload_Request  $upload_request The upload request.
+	 * @param WP_REST_Request $request        The request.
+	 * @return string[] Mime types.
+	 */
+	private function get_sideload_mime_types( Upload_Request $upload_request, WP_REST_Request $request ): array {
+		$attachment_id = $this->get_attachment_id( $request );
+		$mime_type     = $attachment_id > 0 ? (string) get_post_mime_type( $attachment_id ) : '';
+
+		if ( ! str_starts_with( $mime_type, 'image/' ) ) {
+			return [];
+		}
+
+		$mime_types = [];
+
+		$filename = get_attached_file( $attachment_id );
+
+		$filename = \is_string( $filename ) ? $filename : '';
+
+		/** This filter is documented in wp-includes/media.php */
+		$output_formats = apply_filters( 'image_editor_output_format', [ $mime_type => $mime_type ], $filename, $mime_type ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+
+		$output_format = \is_array( $output_formats ) ? ( $output_formats[ $mime_type ] ?? $mime_type ) : $mime_type;
+
+		if ( \is_string( $output_format ) && $output_format !== $mime_type && str_starts_with( $output_format, 'image/' ) ) {
+			$mime_types[] = $output_format;
+		}
+
+		if ( 'image/gif' === $mime_type && 'animated_video' === $request['image_size'] ) {
+			// Not narrowed to the block's media types: this is the author's own list.
+			$author_mime_types = get_allowed_mime_types( $upload_request->get_author_id() );
+
+			foreach ( [ 'video/mp4', 'video/webm' ] as $video_mime_type ) {
+				if ( \in_array( $video_mime_type, $author_mime_types, true ) ) {
+					$mime_types[] = $video_mime_type;
+				}
+			}
+		}
+
+		return $mime_types;
 	}
 
 	/**

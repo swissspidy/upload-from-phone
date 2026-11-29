@@ -24,6 +24,7 @@ use function UploadFromPhone\has_client_side_processing;
 use function UploadFromPhone\print_upload_page_assets;
 use function UploadFromPhone\register_assets;
 use function UploadFromPhone\send_cross_origin_isolation_headers;
+use function UploadFromPhone\supports_document_isolation_policy;
 
 /**
  * Tests for the plugin's functions.
@@ -194,11 +195,36 @@ class Test_Functions extends WP_UnitTestCase {
 		$this->assertIsInt( $data['bigImageSizeThreshold'] );
 		$this->assertIsBool( $data['imageStripMeta'] );
 		$this->assertIsInt( $data['imageMaxBitDepth'] );
+		$this->assertTrue( $data['generateAnimatedImageSubsizes'] );
 
 		$this->assertArrayHasKey( 'thumbnail', $data['allImageSizes'] );
 		$this->assertSame( 'thumbnail', $data['allImageSizes']['thumbnail']['name'] );
 		$this->assertIsInt( $data['allImageSizes']['thumbnail']['width'] );
 		$this->assertIsInt( $data['allImageSizes']['thumbnail']['height'] );
+	}
+
+	/**
+	 * A site that has asked WordPress for static sub-sizes of animated images
+	 * — slow to cut in a browser, slower on a phone — gets them from the
+	 * upload page too.
+	 *
+	 * @covers \UploadFromPhone\get_upload_page_data
+	 */
+	public function test_upload_page_data_follows_the_animated_sub_sizes_filter(): void {
+		$this->enable_client_side_processing();
+
+		$upload_request = Upload_Request::create( [] );
+		$this->assertInstanceOf( Upload_Request::class, $upload_request );
+
+		add_filter( 'wp_generate_animated_image_subsizes', '__return_false' );
+
+		try {
+			$data = get_upload_page_data( $upload_request );
+		} finally {
+			remove_filter( 'wp_generate_animated_image_subsizes', '__return_false' );
+		}
+
+		$this->assertFalse( $data['generateAnimatedImageSubsizes'] );
 	}
 
 	/**
@@ -416,6 +442,64 @@ class Test_Functions extends WP_UnitTestCase {
 				null,
 			],
 			'nothing at all'    => [ '', null ],
+		];
+	}
+
+	/**
+	 * Document-Isolation-Policy goes to the same browsers here as it does in
+	 * the rest of WordPress: Chromium 137 and newer.
+	 *
+	 * @dataProvider data_document_isolation_policy_user_agents
+	 * @covers \UploadFromPhone\supports_document_isolation_policy
+	 *
+	 * @param string $user_agent User agent string.
+	 * @param bool   $expected   Whether the browser supports the header.
+	 * @return void
+	 */
+	public function test_document_isolation_policy_support_is_read_from_the_user_agent( string $user_agent, bool $expected ): void {
+		$original = $_SERVER['HTTP_USER_AGENT'] ?? null;
+
+		$_SERVER['HTTP_USER_AGENT'] = $user_agent;
+
+		try {
+			$this->assertSame( $expected, supports_document_isolation_policy() );
+
+			if ( function_exists( 'wp_is_document_isolation_policy_supported' ) ) {
+				$this->assertSame( wp_is_document_isolation_policy_supported(), supports_document_isolation_policy() );
+			}
+		} finally {
+			if ( null === $original ) {
+				unset( $_SERVER['HTTP_USER_AGENT'] );
+			} else {
+				$_SERVER['HTTP_USER_AGENT'] = $original;
+			}
+		}
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public function data_document_isolation_policy_user_agents(): array {
+		return [
+			'Chrome 137'        => [
+				'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36',
+				true,
+			],
+			'Chrome 140'        => [
+				'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
+				true,
+			],
+			'Chrome before DIP' => [
+				'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36',
+				false,
+			],
+			'Safari on iOS'     => [
+				'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+				false,
+			],
+			'nothing at all'    => [ '', false ],
 		];
 	}
 

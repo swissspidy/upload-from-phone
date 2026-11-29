@@ -118,7 +118,7 @@ export function UploadRequestPanel( {
 						'upload-from-phone'
 					),
 					received
-			  )
+				)
 			: __( 'Waiting for your upload…', 'upload-from-phone' );
 
 	const expiry =
@@ -132,11 +132,11 @@ export function UploadRequestPanel( {
 						'upload-from-phone'
 					),
 					Math.floor( secondsRemaining / 60 )
-			  )
+				)
 			: __(
 					'This link expires in less than a minute.',
 					'upload-from-phone'
-			  );
+				);
 
 	return (
 		<Placeholder

@@ -42,6 +42,8 @@ export interface UploadFromPhoneData {
 	imageStripMeta?: boolean;
 	/** Maximum output bit depth for generated images. */
 	imageMaxBitDepth?: number;
+	/** Whether sub-sizes of animated images stay animated. */
+	generateAnimatedImageSubsizes?: boolean;
 }
 
 /**
@@ -53,11 +55,7 @@ export interface UploadFromPhoneData {
  * and is worth naming rather than hiding behind a spinner.
  */
 export type UploadState =
-	| 'waiting'
-	| 'processing'
-	| 'uploading'
-	| 'done'
-	| 'failed';
+	'waiting' | 'processing' | 'uploading' | 'done' | 'failed';
 
 /**
  * One line in the file list.
