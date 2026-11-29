@@ -120,6 +120,15 @@ jobs:
           # whatever PHP wp-env's image defaults to.
           WP_ENV_PHP_VERSION: ${{ matrix.php }}
 
+      # wp-env only honours a core zip on its Docker runtime; make sure a
+      # pinned row really runs the version it is named after.
+      - name: Check WordPress version
+        if: ${{ matrix.wordpress != 'latest' }}
+        run: |
+          actual=$(./node_modules/.bin/wp-env run tests-cli wp core version 2>/dev/null | tail -n 1 | tr -d '[:space:]')
+          echo "Expected ${{ matrix.wordpress }}, running $actual"
+          test "$actual" = "${{ matrix.wordpress }}"
+
       - name: Create coverage output directory
         if: ${{ matrix.coverage }}
         run: mkdir -p artifacts

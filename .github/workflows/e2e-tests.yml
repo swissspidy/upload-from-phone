@@ -60,6 +60,14 @@ jobs:
               env:
                   WP_ENV_CORE: https://wordpress.org/wordpress-${{ matrix.wordpress }}.zip
 
+            # wp-env only honours a core zip on its Docker runtime; make sure
+            # each row really runs the version it is named after.
+            - name: Check WordPress version
+              run: |
+                  actual=$(npm run --silent wp-env run cli wp core version 2>/dev/null | tail -n 1 | tr -d '[:space:]')
+                  echo "Expected ${{ matrix.wordpress }}, running $actual"
+                  test "$actual" = "${{ matrix.wordpress }}"
+
             - name: Run tests
               run: npm run test:e2e
               env:
