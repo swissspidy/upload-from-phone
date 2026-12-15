@@ -576,6 +576,10 @@ final class Upload_Request {
 	 * @return void
 	 */
 	public function mark_attachment_ready( int $attachment_id ): void {
+		if ( $attachment_id < 1 ) {
+			return;
+		}
+
 		delete_post_meta( $attachment_id, self::META_PENDING_SINCE );
 	}
 
@@ -598,7 +602,9 @@ final class Upload_Request {
 		do_action( 'upload_from_phone_request_deleted', $this->post );
 
 		foreach ( $this->get_attachment_ids() as $attachment_id ) {
-			delete_post_meta( $attachment_id, self::META_PENDING_SINCE );
+			if ( $attachment_id > 0 ) {
+				delete_post_meta( $attachment_id, self::META_PENDING_SINCE );
+			}
 		}
 
 		wp_delete_post( $this->post->ID, true );
