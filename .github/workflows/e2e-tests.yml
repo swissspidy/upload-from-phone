@@ -24,9 +24,9 @@ jobs:
             matrix:
                 # 7.1 matches "Requires at least" — 6.8 dropped after it surfaced
                 # a WP-core-internal bug unrelated to this plugin (see #17).
-                # 7.2-RC3 is the upcoming release, whose media pipeline changes
+                # 7.2 is the current release, whose media pipeline changes
                 # are the ones most likely to affect the upload page.
-                wordpress: ['7.1', '7.2-RC3']
+                wordpress: ['7.1', '7.2']
 
         steps:
             - name: Checkout
