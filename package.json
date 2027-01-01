@@ -45,7 +45,7 @@
 		"@wordpress/icons": "^21.0.0",
 		"@wordpress/media-utils": "^6.2.0",
 		"@wordpress/notices": "^6.2.0",
-		"@wordpress/scripts": "^37.2.0",
+		"@wordpress/scripts": "^38.0.1",
 		"@wordpress/upload-media": "^0.45.0",
 		"monocart-coverage-reports": "^3.3.1",
 		"monocart-reporter": "^2.15.1",
